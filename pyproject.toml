@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "deploy-to-stage"
+version = "0.1.0"
+description = "SSH to configured servers, git pull a repo path as each server's app user"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fabric>=3.0",
+]
+
+[project.scripts]
+deploy-to-stage = "deploy_to_stage.cli:main"
+
+[tool.hatch.build.targets.wheel]
+sources = ["src"]

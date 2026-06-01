@@ -1,0 +1,14 @@
+# Copy to config.toml in this repository directory and edit for your hosts.
+# One [[server]] block per host; repeated headers form the `server` array.
+
+# Label for CLI output only; defaults to `host` if omitted.
+[[server]]
+name = "stage-web-1"
+host = "stage-web-1"       # SSH config Host alias (or user@hostname)
+app_user = "deploy"        # Fabric sudo(..., user=app_user)
+# connect_user = "ubuntu"  # optional; overrides SSH User for this host
+
+[[server]]
+name = "stage-web-2"
+host = "stage-web-2"
+app_user = "deploy"

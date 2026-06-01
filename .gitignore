@@ -1,0 +1,35 @@
+# Local config (use config.example.toml as the template)
+config.toml
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Packaging / build
+dist/
+build/
+*.egg-info/
+.eggs/
+*.egg
+
+# Test / type checker caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editor / OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
