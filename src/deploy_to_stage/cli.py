@@ -7,8 +7,8 @@ import logging
 import sys
 from pathlib import Path
 
-from deploy_to_stage.config import default_config_path, load_config
-from deploy_to_stage.deploy import DeployResult, deploy_server, format_pull_output
+from deploy_to_stage.config import default_config_path, get_command, load_config
+from deploy_to_stage.deploy import CommandStepResult, ServerRunResult, run_command_on_server
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
@@ -16,16 +16,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="deploy-to-stage",
         description=(
-            "SSH to each configured server, run git branch and git pull "
-            "as the configured app user in the given repository path."
+            "SSH to configured servers and run a named command workflow. "
+            "Uses sudo when the server defines run_as."
         ),
     )
     parser.add_argument(
-        "repo_path",
-        help=(
-            "Path to the git repository on each remote server: absolute, "
-            "~/… under the app user's home, or relative to that home"
-        ),
+        "command",
+        help="Name of a [[command]] block defined in config.toml",
     )
     parser.add_argument(
         "-c",
@@ -44,66 +41,71 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def validate_repo_path(repo_path: str) -> str:
+def validate_command_name(command_name: str) -> str:
     """
-    Validate the repository path argument.
+    Validate the command name argument.
 
     Args:
-        repo_path: Path from the command line.
+        command_name: Command name from the command line.
 
     Returns:
-        Stripped path string.
+        Stripped command name string.
 
     Raises:
-        SystemExit: Path is empty or contains unsafe shell characters.
+        SystemExit: Name is empty or contains unsafe shell characters.
     """
-    stripped_path = repo_path.strip()
-    if not stripped_path:
-        print("error: repo_path must not be empty", file=sys.stderr)
+    stripped_name = command_name.strip()
+    if not stripped_name:
+        print("error: command name must not be empty", file=sys.stderr)
         raise SystemExit(1)
 
-    if "\n" in stripped_path or "\0" in stripped_path:
-        print("error: repo_path contains invalid characters", file=sys.stderr)
+    if "\n" in stripped_name or "\0" in stripped_name:
+        print("error: command name contains invalid characters", file=sys.stderr)
         raise SystemExit(1)
 
     for forbidden_character in ('"', "$", "`", ";", "|", "&"):
-        if forbidden_character in stripped_path:
+        if forbidden_character in stripped_name:
             print(
-                f"error: repo_path must not contain {forbidden_character!r}",
+                f"error: command name must not contain {forbidden_character!r}",
                 file=sys.stderr,
             )
             raise SystemExit(1)
 
-    return stripped_path
+    return stripped_name
 
 
-def print_server_result(result: DeployResult) -> None:
-    """Print formatted output for one server deploy result."""
-    server = result.server
+def print_step_result(step_result: CommandStepResult) -> None:
+    """Print formatted output for one remote command step."""
+    print(
+        f"[{step_result.command_index}/{step_result.command_total}] "
+        f"{step_result.command_string}"
+    )
+
+    if step_result.stdout:
+        print(step_result.stdout)
+
+    if step_result.stderr:
+        print(step_result.stderr, file=sys.stderr)
+
+    if step_result.error_message:
+        print(f"error: {step_result.error_message}", file=sys.stderr)
+
+
+def print_server_result(server_result: ServerRunResult) -> None:
+    """Print formatted output for all steps on one server."""
+    server = server_result.server
     print(f"=== {server.name} ({server.host}) ===")
 
-    if result.branch:
-        print(f"branch: {result.branch}")
-    elif result.exit_code == 0:
-        print("branch: (detached or unknown)")
-
-    pull_output = format_pull_output(result.stdout)
-    if pull_output:
-        print(pull_output)
-
-    if result.stderr:
-        print(result.stderr, file=sys.stderr)
-
-    if result.error_message:
-        print(f"error: {result.error_message}", file=sys.stderr)
+    for step_result in server_result.step_results:
+        print_step_result(step_result)
 
 
 def main(argv: list[str] | None = None) -> None:
     """
     Entry point for the deploy-to-stage console script.
 
-    Loads config, deploys to each server sequentially, and exits non-zero
-    if any server fails.
+    Loads config, runs the named command on each configured server
+    sequentially, and exits non-zero if any step on any server fails.
     """
     parser = build_argument_parser()
     args = parser.parse_args(argv)
@@ -111,21 +113,27 @@ def main(argv: list[str] | None = None) -> None:
     if args.verbose:
         logging.basicConfig(level=logging.DEBUG)
 
-    repo_path = validate_repo_path(args.repo_path)
+    command_name = validate_command_name(args.command)
 
     try:
-        servers = load_config(args.config)
+        app_config = load_config(args.config)
+        command_config = get_command(app_config, command_name)
     except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
     any_failed = False
-    for server in servers:
-        result = deploy_server(server, repo_path, verbose=args.verbose)
-        print_server_result(result)
+    for server_name in command_config.servers:
+        server = app_config.servers[server_name]
+        server_result = run_command_on_server(
+            server,
+            command_config,
+            verbose=args.verbose,
+        )
+        print_server_result(server_result)
         print()
 
-        if result.exit_code != 0:
+        if any(step.exit_code != 0 for step in server_result.step_results):
             any_failed = True
 
     if any_failed:

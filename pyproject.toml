@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deploy-to-stage"
 version = "0.1.0"
-description = "SSH to configured servers, git pull a repo path as each server's app user"
+description = "SSH to configured servers and run named command workflows"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
